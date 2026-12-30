@@ -1,0 +1,261 @@
+{
+  "name": "AI-Powered Data Analytics Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(i => i.json);\nconst columns = Object.keys(rows[0] || {});\nconst clean = columns.map(c => c.toLowerCase().replace(/[^a-z0-9]/g, ''));\n\nconst keywords = {\n  Sales: ['order', 'sales', 'product', 'quantity', 'qty', 'price', 'revenue', 'amount'],\n  HR: ['employee', 'salary', 'department', 'designation', 'attendance'],\n  Customer: ['customer', 'email', 'phone', 'city', 'gender'],\n  Inventory: ['stock', 'inventory', 'warehouse', 'supplier', 'reorder']\n};\n\nconst scores = {};\nfor (const [type, words] of Object.entries(keywords)) {\n  scores[type] = clean.filter(c => words.some(w => c.includes(w))).length;\n}\nconst [best, score] = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];\n\nreturn [{ json: {\n  detected_dataset: score ? best : 'Unknown',\n  confidence: columns.length ? Math.round(score / columns.length * 100) : 0,\n  category_scores: scores,\n  columns,\n  data: rows\n}}];\n\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        224
+      ],
+      "id": "cca9adc6-80cd-43a7-a9d5-3df28bb110ed",
+      "name": "Automatic Dataset Detection"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst totalRows = items.length;\n\nconst duplicateRows = items.filter(\n  item => item.json._is_duplicate === true\n).length;\n\nconst needsReview = items.filter(\n  item => item.json._quality_status === \"Needs Review\"\n).length;\n\nconst cleanRows = items.filter(\n  item => item.json._quality_status === \"Clean\"\n).length;\n\nconst totalMissingValues = items.reduce(\n  (sum, item) => sum + (item.json._missing_fields || []).length,\n  0\n);\n\nreturn [{\n  json: {\n    Total_Rows: totalRows,\n    Clean_Rows: cleanRows,\n    Duplicate_Rows: duplicateRows,\n    Rows_Needing_Review: needsReview,\n    Total_Missing_Values: totalMissingValues,\n    Data_Quality_Percentage: totalRows\n      ? Number((cleanRows / totalRows * 100).toFixed(2))\n      : 0\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        32
+      ],
+      "id": "bcb5db23-f69e-431d-90d3-5fb15e56d2f5",
+      "name": "Data Quality Report."
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst items = $input.all();\n\nconst seen = new Set();\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const original = items[i].json;\n  const row = {};\n\n  // Clean spaces and blank values\n  for (const [key, value] of Object.entries(original)) {\n    const cleanKey = key.trim();\n\n    row[cleanKey] =\n      typeof value === \"string\"\n        ? (value.trim() === \"\" ? null : value.trim())\n        : value;\n  }\n\n  // Remove completely empty rows\n  if (Object.values(row).every(v => v === null || v === undefined)) {\n    continue;\n  }\n\n  // Check duplicate records\n  const signature = JSON.stringify(\n    Object.keys(row).sort().map(key => [key, row[key]])\n  );\n\n  const duplicate = seen.has(signature);\n  seen.add(signature);\n\n  // Find missing values\n  const missingFields = Object.entries(row)\n    .filter(([key, value]) =>\n      value === null || value === undefined\n    )\n    .map(([key]) => key);\n\n  results.push({\n    json: {\n      ...row,\n      _row_number: i + 1,\n      _is_duplicate: duplicate,\n      _missing_fields: missingFields,\n      _quality_status: duplicate\n        ? \"Duplicate\"\n        : missingFields.length > 0\n          ? \"Needs Review\"\n          : \"Clean\"\n    }\n  });\n}\n\nreturn results;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -32,
+        128
+      ],
+      "id": "4bc23999-5c90-4232-a69b-5b116afb2599",
+      "name": "Data Cleaning"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "_ai_data_analyst",
+        "options": {
+          "sheetName": ""
+        }
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        -256,
+        128
+      ],
+      "id": "8e89db66-a1ca-4ddc-9def-4ef13630018c",
+      "name": "Excel File Read"
+    },
+    {
+      "parameters": {
+        "authentication": "n8nUserAuth",
+        "requireExecuteAccess": true,
+        "formTitle": "AI Data Analyst",
+        "formDescription": "Upload your Excel Raw Data",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "\tai-data-analyst",
+              "fieldType": "file"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -480,
+        128
+      ],
+      "id": "12408ad1-880a-4985-a5b0-e3c734e18e58",
+      "name": "Upload Form",
+      "webhookId": "dbabbd75-819b-4769-896c-fca89fbe21d6"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a data analyst. Write the whole answer in English only. Do not use Gujarati.\nTotal rows: {{ $('Data Cleaning').all().length }}\nFirst 30 rows: {{ JSON.stringify($('Data Cleaning').all().slice(0,30).map(i=>i.json)) }}\nExplain what this data is, then give 3 observations and 3 suggestions. Say that these are based on only the first 30 rows.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        416,
+        224
+      ],
+      "id": "08e35ca9-dfbb-40e0-a719-77934571d348",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        496,
+        464
+      ],
+      "id": "1f906fac-e9be-4547-8603-52b512ffb4f7",
+      "name": "Google Gemini Chat Model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "HbyRMtJDdeH5Odig",
+          "name": "Google Gemini account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sendTo": "krupader6@gmail.com ",
+        "subject": "data",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.3,
+      "position": [
+        992,
+        224
+      ],
+      "id": "c59eace4-3b67-4f36-bdf4-6077b89dea9f",
+      "name": "Send a message",
+      "webhookId": "d5b3772c-06e5-4a5d-91e3-c8f172bf1a1f",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "S69J7l30G5bREyqe",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Data Cleaning').all().map(i => i.json).filter(r => !r._is_duplicate);\nif (!rows.length) return [{ json: { html: '<h2>File માં data નથી</h2>' } }];\n\nconst cols = [...new Set(rows.flatMap(r => Object.keys(r)))].filter(c => !c.startsWith('_'));\nconst filled = c => rows.map(r => r[c]).filter(v => v !== null && v !== undefined && v !== '');\nconst toNum = v => Number(String(v).replace(/[,₹$£%\\s]/g, ''));\nconst isDate = v => /^\\d{4}-\\d{2}/.test(v) || /^\\d{1,2}[\\/-]\\d{1,2}[\\/-]\\d{4}/.test(v);\nconst share = (a, f) => a.length ? a.filter(f).length / a.length : 0;\n\nconst dates = cols.filter(c => share(filled(c), v => isDate(String(v))) > 0.8);\nconst isId = c => /(^|[\\s_])(id|no|code|phone|mobile|pin|zip|year)$/i.test(c) || /(ID|Id|No|Code)$|number/.test(c);\nconst nums = cols.filter(c => !dates.includes(c)\n  && !isId(c)\n  && share(filled(c), v => Number.isFinite(toNum(v))) > 0.8);\nconst cats = cols.filter(c => {\n  if (dates.includes(c) || nums.includes(c) || isId(c)) return false;\n  const u = new Set(filled(c)).size;\n  return u > 1 && u <= Math.max(20, rows.length * 0.5);\n}).sort((a, b) => new Set(filled(a)).size - new Set(filled(b)).size).slice(0, 4);\n\nconst fmt = v => (Math.round(v * 100) / 100).toLocaleString('en-IN');\nconst esc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;');\nconst sum = c => rows.reduce((t, r) => t + (toNum(r[c]) || 0), 0);\nconst main = nums.find(c => /sales|revenue|amount|total|profit|salary/i.test(c)) || nums[0];\n\nconst group = key => {\n  const g = {};\n  rows.forEach(r => {\n    const k = key(r);\n    if (k) g[k] = (g[k] || 0) + (main ? toNum(r[main]) || 0 : 1);\n  });\n  return Object.entries(g);\n};\nconst month = v => {\n  const s = String(v ?? '');\n  if (/^\\d{4}-\\d{2}/.test(s)) return s.slice(0, 7);\n  const m = s.match(/^(\\d{1,2})[\\/-](\\d{1,2})[\\/-](\\d{4})/); // dd-mm-yyyy\n  return m ? `${m[3]}-${m[2].padStart(2, '0')}` : '';\n};\n\nconst colors = ['#6366f1', '#10b981', '#f59e0b', '#ec4899', '#06b6d4'];\nconst card = (title, value, i) =>\n  `<div style=\"display:inline-block;width:44%;margin:1%;padding:14px 2%;background:#111827;border-radius:12px;border-top:5px solid ${colors[i % 5]};text-align:center\">\n  <div style=\"color:#9ca3af;font-size:12px\">${esc(title)}</div><div style=\"color:#fff;font-size:20px;font-weight:bold\">${value}</div></div>`;\nconst box = (title, body) =>\n  `<div style=\"background:#111827;border-radius:12px;padding:16px;margin:10px 0\">\n  <div style=\"font-size:15px;font-weight:bold;color:#fff;margin-bottom:8px\">${esc(title)}</div>${body}</div>`;\nconst chart = data => {\n  const max = Math.max(...data.map(d => Math.abs(d[1])), 1);\n  return '<table width=\"100%\" cellpadding=\"4\" style=\"font-size:12px;color:#e5e7eb\">' + data.map(([n, v], i) =>\n    `<tr><td width=\"32%\">${esc(n)}</td><td width=\"46%\"><div style=\"background:${colors[i % 5]};height:13px;border-radius:8px;width:${Math.abs(v) / max * 100}%\"></div></td>\n    <td width=\"22%\" align=\"right\">${fmt(v)}</td></tr>`).join('') + '</table>';\n};\n\nlet cards = card('Total Rows', fmt(rows.length), 0);\nnums.slice(0, 3).forEach((c, i) => {\n  const avg = /age|rate|price|rating|score|percent|%/i.test(c);\n  cards += card((avg ? 'Average ' : 'Total ') + c, fmt(avg ? sum(c) / (filled(c).length || 1) : sum(c)), i + 1);\n});\n\nconst label = main || 'Count';\nlet charts = cats.map(c => box(`${label} by ${c}`, chart(group(r => r[c]).sort((a, b) => b[1] - a[1]).slice(0, 7)))).join('');\nif (dates.length) charts += box(`Monthly ${label}`, chart(group(r => month(r[dates[0]])).sort((a, b) => a[0].localeCompare(b[0])).slice(-12)));\n\nconst report = esc($input.first().json.output)\n  .replace(/^#+\\s*(.*)$/gm, '<b style=\"color:#a5b4fc\">$1</b>')\n  .replace(/\\*\\*(.+?)\\*\\*/g, '<b>$1</b>')\n  .replace(/\\n/g, '<br>');\n\nconst html = `<div style=\"background:#000;padding:12px;font-family:Arial;max-width:640px;margin:auto\">\n<div style=\"background:#4f46e5;border-radius:14px;padding:20px;text-align:center;color:#fff;font-size:22px;font-weight:bold\">📊 Data Analytics Dashboard</div>\n<div style=\"margin-top:8px\">${cards}</div>${charts}\n${box('🤖 AI Insights', `<div style=\"font-size:13px;line-height:1.7;color:#e5e7eb\">${report}</div>`)}</div>`;\n\nreturn [{ json: { html } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        768,
+        224
+      ],
+      "id": "f8e0243a-7203-4415-b774-365ead574d4c",
+      "name": "Dashboard"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Data Cleaning": {
+      "main": [
+        [
+          {
+            "node": "Data Quality Report.",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Automatic Dataset Detection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Excel File Read": {
+      "main": [
+        [
+          {
+            "node": "Data Cleaning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Form": {
+      "main": [
+        [
+          {
+            "node": "Excel File Read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Automatic Dataset Detection": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Quality Report.": {
+      "main": [
+        []
+      ]
+    },
+    "Google Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Dashboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dashboard": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "dc9afd80-d3b8-49a3-94fc-911c1e135d9f",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "090bd1b385fbe59c2804e291c8fbe8eede4c1b0432b84201a9b4a27af32c20eb"
+  },
+  "nodeGroups": [],
+  "id": "oqMqrhtnDDUvBWYR",
+  "tags": []
+}
